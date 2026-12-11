@@ -242,3 +242,152 @@ class SystemSetting(Base):
     value = Column(Text, nullable=True)
     description = Column(String(255), nullable=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
+# ==============================================================================
+# SECTION A: NEWSLETTER / GENERAL AUDIENCE
+# ==============================================================================
+
+class NewsletterSubscriber(Base):
+    __tablename__ = "newsletter_subscribers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(255), unique=True, index=True, nullable=False)
+    full_name = Column(String(255), nullable=True)
+    company = Column(String(255), nullable=True)
+    status = Column(String(50), default="active", nullable=False)  # active, unsubscribed, bounced
+    consent_given = Column(Boolean, default=True, nullable=False)
+    consent_source = Column(String(100), default="manual_opt_in", nullable=True)
+    consent_date = Column(DateTime, nullable=True)
+    unsubscribe_token = Column(String(128), unique=True, index=True, nullable=False)
+    unsubscribed_at = Column(DateTime, nullable=True)
+    contact_id = Column(Integer, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    contact = relationship("Contact")
+    recipients = relationship("NewsletterRecipient", back_populates="subscriber", cascade="all, delete-orphan")
+
+
+class NewsletterCampaign(Base):
+    __tablename__ = "newsletter_campaigns"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    subject = Column(String(255), nullable=False)
+    html_content = Column(Text, nullable=False)
+    text_content = Column(Text, nullable=True)
+    status = Column(String(50), default="draft", nullable=False)  # draft, scheduled, processing, sent, failed, cancelled
+    scheduled_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    recipients = relationship("NewsletterRecipient", back_populates="campaign", cascade="all, delete-orphan")
+
+
+class NewsletterRecipient(Base):
+    __tablename__ = "newsletter_recipients"
+
+    id = Column(Integer, primary_key=True, index=True)
+    campaign_id = Column(Integer, ForeignKey("newsletter_campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    subscriber_id = Column(Integer, ForeignKey("newsletter_subscribers.id", ondelete="CASCADE"), nullable=False, index=True)
+    email_snapshot = Column(String(255), nullable=False)
+    status = Column(String(50), default="pending", nullable=False)  # pending, sent, delivered, bounced, failed, opened, clicked
+    provider_message_id = Column(String(255), nullable=True, index=True)
+    error_message = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    opened_at = Column(DateTime, nullable=True)
+    clicked_at = Column(DateTime, nullable=True)
+
+    campaign = relationship("NewsletterCampaign", back_populates="recipients")
+    subscriber = relationship("NewsletterSubscriber", back_populates="recipients")
+
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "subscriber_id", name="uq_newsletter_campaign_subscriber"),
+    )
+
+
+# ==============================================================================
+# SECTION B: PRIORITY PROSPECTS / TARGETED CLIENT COMMUNICATION
+# ==============================================================================
+
+class PriorityProspect(Base):
+    __tablename__ = "priority_prospects"
+
+    id = Column(Integer, primary_key=True, index=True)
+    contact_id = Column(Integer, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    full_name = Column(String(255), nullable=False)
+    email = Column(String(255), unique=True, index=True, nullable=False)
+    phone = Column(String(50), nullable=True)
+    organization = Column(String(255), nullable=True)
+    industry = Column(String(150), nullable=True)
+    designation = Column(String(255), nullable=True)
+    interest_category = Column(String(150), nullable=True)
+    specialization = Column(String(255), nullable=True)
+    segment_tag = Column(String(100), nullable=True)
+    priority_level = Column(String(50), default="Medium Priority", nullable=False)  # High Priority, Medium Priority, Low Priority
+    lead_status = Column(String(50), default="New", nullable=False)  # New, Contacted, Interested, Follow-up Required, Converted, Not Interested
+    notes = Column(Text, nullable=True)
+    last_contacted_at = Column(DateTime, nullable=True)
+    next_followup_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    contact = relationship("Contact")
+    interactions = relationship("ProspectInteraction", back_populates="prospect", cascade="all, delete-orphan", order_by="desc(ProspectInteraction.created_at)")
+    targeted_emails = relationship("ProspectTargetedEmail", back_populates="prospect", cascade="all, delete-orphan", order_by="desc(ProspectTargetedEmail.created_at)")
+
+
+class ProspectInteraction(Base):
+    __tablename__ = "prospect_interactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    prospect_id = Column(Integer, ForeignKey("priority_prospects.id", ondelete="CASCADE"), nullable=False, index=True)
+    interaction_type = Column(String(50), default="note", nullable=False)  # email_sent, email_scheduled, call, meeting, note, status_change, response
+    subject = Column(String(255), nullable=True)
+    summary = Column(Text, nullable=False)
+    outcome = Column(String(100), nullable=True)
+    actor_email = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+    prospect = relationship("PriorityProspect", back_populates="interactions")
+
+
+class ProspectEmailTemplate(Base):
+    __tablename__ = "prospect_email_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    category = Column(String(150), nullable=True)
+    subject_template = Column(String(255), nullable=False)
+    html_template = Column(Text, nullable=False)
+    text_template = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class ProspectTargetedEmail(Base):
+    __tablename__ = "prospect_targeted_emails"
+
+    id = Column(Integer, primary_key=True, index=True)
+    prospect_id = Column(Integer, ForeignKey("priority_prospects.id", ondelete="CASCADE"), nullable=False, index=True)
+    template_id = Column(Integer, ForeignKey("prospect_email_templates.id", ondelete="SET NULL"), nullable=True)
+    subject = Column(String(255), nullable=False)
+    html_content = Column(Text, nullable=False)
+    text_content = Column(Text, nullable=True)
+    personalization_context = Column(Text, nullable=True)  # JSON string capturing interest, industry, priority, previous interactions
+    status = Column(String(50), default="pending_approval", nullable=False)  # pending_approval, approved, scheduled, sent, failed, replied, cancelled
+    approved_by = Column(String(255), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    scheduled_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    provider_message_id = Column(String(255), nullable=True)
+    error_message = Column(Text, nullable=True)
+    response_status = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    prospect = relationship("PriorityProspect", back_populates="targeted_emails")
+    template = relationship("ProspectEmailTemplate")

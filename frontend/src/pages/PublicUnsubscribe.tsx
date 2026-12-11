@@ -26,6 +26,7 @@ export const PublicUnsubscribe: React.FC = () => {
   const { token: paramToken } = useParams<{ token: string }>();
   const [searchParams] = useSearchParams();
   const token = paramToken || searchParams.get('token') || '';
+  const unsubType = searchParams.get('type') === 'newsletter' ? 'newsletter' : 'product';
   const initialScope = searchParams.get('scope') === 'global' ? 'global' : 'product';
 
   const [loading, setLoading] = useState(true);
@@ -45,7 +46,8 @@ export const PublicUnsubscribe: React.FC = () => {
       return;
     }
 
-    api.get<VerifyResponse>(`/unsubscribe/${token}`)
+    const endpoint = unsubType === 'newsletter' ? `/newsletter/unsubscribe/${token}` : `/unsubscribe/${token}`;
+    api.get<VerifyResponse>(endpoint)
       .then(res => {
         setVerifyData(res.data);
       })
@@ -55,7 +57,7 @@ export const PublicUnsubscribe: React.FC = () => {
       .finally(() => {
         setLoading(false);
       });
-  }, [token]);
+  }, [token, unsubType]);
 
   const handleConfirmUnsubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,7 +65,8 @@ export const PublicUnsubscribe: React.FC = () => {
     setError(null);
 
     try {
-      const res = await api.post(`/unsubscribe/${token}`, {
+      const endpoint = unsubType === 'newsletter' ? `/newsletter/unsubscribe/${token}` : `/unsubscribe/${token}`;
+      const res = await api.post(endpoint, unsubType === 'newsletter' ? { reason } : {
         scope: selectedScope,
         reason: reason
       });

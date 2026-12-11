@@ -281,13 +281,13 @@ export const CampaignWizard: React.FC = () => {
     }
   };
 
-  // Render dummy personalized text for Step 4 Preview
+  // Render personalized preview from actual eligible subscriber (or clean token placeholders when none exist)
   const selectedProductObj = products.find(p => p.id === formData.product_id);
   const samplePerson = audienceCheck?.sample_recipients?.[0] || {
-    contact_id: 1,
-    full_name: 'Dr. Jane Vance',
-    email: 'jane.vance@quantumglobal.io',
-    company: 'Quantum Global Labs'
+    contact_id: 0,
+    full_name: '[Recipient Name]',
+    email: '[recipient@domain.com]',
+    company: '[Company]'
   };
 
   const previewSubject = formData.subject

@@ -23,6 +23,11 @@ import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 import { PublicInquiry } from './pages/PublicInquiry';
 import { PublicUnsubscribe } from './pages/PublicUnsubscribe';
+import { NewsletterSubscribers } from './pages/NewsletterSubscribers';
+import { NewsletterCampaigns } from './pages/NewsletterCampaigns';
+import { PriorityProspects } from './pages/PriorityProspects';
+import { ProspectDetail } from './pages/ProspectDetail';
+import { TargetedOutreach } from './pages/TargetedOutreach';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -69,6 +74,15 @@ export const App: React.FC = () => {
             <Route path="inquiries" element={<Inquiries />} />
             <Route path="products" element={<Products />} />
             <Route path="products/:id" element={<ProductDetail />} />
+
+            {/* Two-Segment CRM Routes */}
+            <Route path="crm/newsletter" element={<Navigate to="/crm/newsletter/subscribers" replace />} />
+            <Route path="crm/newsletter/subscribers" element={<NewsletterSubscribers />} />
+            <Route path="crm/newsletter/campaigns" element={<NewsletterCampaigns />} />
+            <Route path="crm/prospects" element={<PriorityProspects />} />
+            <Route path="crm/prospects/outreach" element={<TargetedOutreach />} />
+            <Route path="crm/prospects/:id" element={<ProspectDetail />} />
+
             <Route path="mailing-lists" element={<MailingLists />} />
             <Route path="campaigns" element={<Campaigns />} />
             <Route path="campaigns/new" element={<CampaignWizard />} />

@@ -23,7 +23,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   Menu,
-  X
+  X,
+  Mail,
+  Target,
+  Sparkles
 } from 'lucide-react';
 
 export const AppLayout: React.FC = () => {
@@ -33,23 +36,45 @@ export const AppLayout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
 
-  const navItems = [
-    { name: 'Overview', path: '/dashboard', icon: LayoutDashboard },
-    { name: 'Contacts', path: '/contacts', icon: Users },
-    { name: 'Leads & Inquiries', path: '/inquiries', icon: Inbox },
-    { name: 'Products', path: '/products', icon: ShieldCheck },
-    { name: 'Mailing Lists', path: '/mailing-lists', icon: ListFilter },
-    { name: 'Campaigns', path: '/campaigns', icon: Send },
-    { name: 'Email Templates', path: '/templates', icon: FileText },
-    { name: 'Imports', path: '/imports', icon: UploadCloud },
-    { name: 'Analytics', path: '/analytics', icon: BarChart3 },
-    { name: 'Activity Logs', path: '/activity', icon: Activity },
-    { name: 'Settings', path: '/settings', icon: Settings },
+  const navSections: { title?: string; items: { name: string; path: string; icon: any }[] }[] = [
+    {
+      items: [
+        { name: 'Overview', path: '/dashboard', icon: LayoutDashboard },
+        { name: 'Contacts', path: '/contacts', icon: Users },
+        { name: 'Leads & Inquiries', path: '/inquiries', icon: Inbox },
+        { name: 'Products', path: '/products', icon: ShieldCheck },
+      ],
+    },
+    {
+      title: 'CRM: Newsletter / General',
+      items: [
+        { name: 'Subscribers', path: '/crm/newsletter/subscribers', icon: Mail },
+        { name: 'Newsletter Campaigns', path: '/crm/newsletter/campaigns', icon: Send },
+      ],
+    },
+    {
+      title: 'CRM: Priority Prospects',
+      items: [
+        { name: 'Priority Prospects', path: '/crm/prospects', icon: Target },
+        { name: 'Targeted Outreach', path: '/crm/prospects/outreach', icon: Sparkles },
+      ],
+    },
+    {
+      title: 'Operations & Admin',
+      items: [
+        { name: 'Mailing Lists', path: '/mailing-lists', icon: ListFilter },
+        { name: 'Campaigns', path: '/campaigns', icon: Send },
+        { name: 'Email Templates', path: '/templates', icon: FileText },
+        { name: 'Imports', path: '/imports', icon: UploadCloud },
+        { name: 'Analytics', path: '/analytics', icon: BarChart3 },
+        { name: 'Activity Logs', path: '/activity', icon: Activity },
+        { name: 'Settings', path: '/settings', icon: Settings },
+        ...(user?.role === 'admin' ? [{ name: 'User Management', path: '/users', icon: UserCheck }] : []),
+      ],
+    },
   ];
 
-  if (user?.role === 'admin') {
-    navItems.push({ name: 'User Management', path: '/users', icon: UserCheck });
-  }
+  const navItems = navSections.flatMap((s) => s.items);
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-800">
@@ -72,27 +97,39 @@ export const AppLayout: React.FC = () => {
         </div>
 
         {/* Navigation items */}
-        <div className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = location.pathname.startsWith(item.path);
-            return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                className={({ isActive: exactActive }) =>
-                  `flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all ${
-                    exactActive || isActive
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
-                  }`
-                }
-              >
-                <Icon className={`w-4 h-4 mr-3 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                {item.name}
-              </NavLink>
-            );
-          })}
+        <div className="flex-1 py-4 px-3 space-y-4 overflow-y-auto">
+          {navSections.map((section, sIdx) => (
+            <div key={sIdx} className="space-y-1">
+              {section.title && (
+                <div className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {section.title}
+                </div>
+              )}
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                const isActive =
+                  item.path === '/crm/prospects'
+                    ? location.pathname === '/crm/prospects' ||
+                      (location.pathname.startsWith('/crm/prospects/') && !location.pathname.startsWith('/crm/prospects/outreach'))
+                    : location.pathname.startsWith(item.path);
+                return (
+                  <NavLink
+                    key={item.path}
+                    to={item.path}
+                    end={item.path === '/crm/prospects'}
+                    className={`flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-all ${
+                      isActive
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 mr-3 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                    {item.name}
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         {/* Role switcher & Simulation status */}

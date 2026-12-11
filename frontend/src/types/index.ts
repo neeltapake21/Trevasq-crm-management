@@ -174,3 +174,137 @@ export interface ImportJob {
   created_at: string;
   completed_at?: string;
 }
+
+// Section A: Newsletter / General Audience
+export interface NewsletterSubscriber {
+  id: number;
+  email: string;
+  full_name?: string;
+  company?: string;
+  status: 'active' | 'unsubscribed' | 'bounced';
+  consent_given: boolean;
+  consent_source?: string;
+  consent_date?: string;
+  unsubscribed_at?: string;
+  contact_id?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NewsletterCampaign {
+  id: number;
+  name: string;
+  subject: string;
+  html_content: string;
+  text_content?: string;
+  status: 'draft' | 'scheduled' | 'processing' | 'sent' | 'failed' | 'cancelled';
+  scheduled_at?: string;
+  sent_at?: string;
+  created_at: string;
+  updated_at: string;
+  eligible_count: number;
+  recipients_count: number;
+  sent_count: number;
+  delivered_count: number;
+  opened_count: number;
+  clicked_count: number;
+  bounced_count: number;
+  failed_count: number;
+}
+
+export interface NewsletterRecipient {
+  id: number;
+  subscriber_id: number;
+  email_snapshot: string;
+  status: string;
+  provider_message_id?: string;
+  error_message?: string;
+  sent_at?: string;
+  opened_at?: string;
+  clicked_at?: string;
+}
+
+// Section B: Priority Prospects / Targeted Communication
+export type PriorityLevel = 'High Priority' | 'Medium Priority' | 'Low Priority';
+export type ProspectLeadStatus =
+  | 'New'
+  | 'Contacted'
+  | 'Interested'
+  | 'Follow-up Required'
+  | 'Converted'
+  | 'Not Interested';
+
+export interface PriorityProspect {
+  id: number;
+  contact_id?: number;
+  full_name: string;
+  email: string;
+  phone?: string;
+  organization?: string;
+  industry?: string;
+  designation?: string;
+  interest_category?: string;
+  specialization?: string;
+  segment_tag?: string;
+  priority_level: PriorityLevel;
+  lead_status: ProspectLeadStatus;
+  notes?: string;
+  last_contacted_at?: string;
+  next_followup_at?: string;
+  interactions_count: number;
+  emails_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProspectInteraction {
+  id: number;
+  prospect_id: number;
+  interaction_type: string;
+  subject?: string;
+  summary: string;
+  outcome?: string;
+  actor_email?: string;
+  created_at: string;
+}
+
+export interface ProspectEmailTemplate {
+  id: number;
+  name: string;
+  category?: string;
+  subject_template: string;
+  html_template: string;
+  text_template?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProspectTargetedEmail {
+  id: number;
+  prospect_id: number;
+  prospect_name?: string;
+  prospect_email?: string;
+  organization?: string;
+  priority_level?: string;
+  interest_category?: string;
+  template_id?: number;
+  subject: string;
+  html_content: string;
+  text_content?: string;
+  personalization_context?: Record<string, any>;
+  status: 'pending_approval' | 'approved' | 'scheduled' | 'sent' | 'failed' | 'replied' | 'cancelled';
+  approved_by?: string;
+  approved_at?: string;
+  scheduled_at?: string;
+  sent_at?: string;
+  provider_message_id?: string;
+  error_message?: string;
+  response_status?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PriorityProspectDetail extends PriorityProspect {
+  interactions: ProspectInteraction[];
+  targeted_emails: ProspectTargetedEmail[];
+}

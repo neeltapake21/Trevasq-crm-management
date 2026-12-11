@@ -11,6 +11,15 @@ from backend.app.services.activity_service import log_activity
 
 router = APIRouter(prefix="/products", tags=["Products"])
 
+@router.get("/public")
+def list_public_products(db: Session = Depends(get_db)):
+    """Public read-only product catalog for inquiry forms."""
+    products = db.query(Product).filter(Product.status == "active").order_by(Product.name.asc()).all()
+    return [
+        {"id": p.id, "name": p.name, "slug": p.slug, "description": p.description, "status": p.status}
+        for p in products
+    ]
+
 def slugify(text: str) -> str:
     text = text.lower().strip()
     text = re.sub(r'[^\w\s-]', '', text)

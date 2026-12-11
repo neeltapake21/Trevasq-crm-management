@@ -20,20 +20,11 @@ interface ProductOption {
   slug: string;
 }
 
-const DEFAULT_PRODUCTS: ProductOption[] = [
-  { id: 1, name: 'QGuard', slug: 'qguard' },
-  { id: 2, name: 'Quantum Cybersecurity', slug: 'quantum-cybersecurity' },
-  { id: 3, name: 'Quantum Readiness Assessment', slug: 'quantum-readiness-assessment' },
-  { id: 4, name: 'Quantum Digital Signature', slug: 'quantum-digital-signature' },
-  { id: 5, name: 'Quantum Encryption', slug: 'quantum-encryption' },
-  { id: 6, name: 'Quantum Hash', slug: 'quantum-hash' },
-];
-
 export const PublicInquiry: React.FC = () => {
   const [searchParams] = useSearchParams();
   const productSlugParam = searchParams.get('product');
 
-  const [products, setProducts] = useState<ProductOption[]>(DEFAULT_PRODUCTS);
+  const [products, setProducts] = useState<ProductOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<any | null>(null);
@@ -53,10 +44,10 @@ export const PublicInquiry: React.FC = () => {
   });
 
   useEffect(() => {
-    // Fetch products list
-    api.get('/products')
+    // Fetch public products list directly from backend
+    api.get('/products/public')
       .then(res => {
-        const list = Array.isArray(res.data) ? res.data : DEFAULT_PRODUCTS;
+        const list = Array.isArray(res.data) ? res.data : [];
         setProducts(list);
         if (productSlugParam) {
           const match = list.find((p: any) => p.slug === productSlugParam);
@@ -67,7 +58,7 @@ export const PublicInquiry: React.FC = () => {
       })
       .catch(err => {
         console.warn('Could not load products list publicly', err);
-        setProducts(DEFAULT_PRODUCTS);
+        setProducts([]);
       });
   }, [productSlugParam]);
 
@@ -285,7 +276,7 @@ export const PublicInquiry: React.FC = () => {
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="">General Quantum Solutions Inquiry</option>
-                  {(Array.isArray(products) && products.length > 0 ? products : DEFAULT_PRODUCTS).map((p) => (
+                  {(Array.isArray(products) ? products : []).map((p) => (
                     <option key={p.id} value={p.slug}>{p.name}</option>
                   ))}
                 </select>
