@@ -25,6 +25,8 @@ from backend.app.api.users import router as users_router
 from backend.app.api.settings import router as settings_router
 from backend.app.api.newsletter import router as newsletter_router
 from backend.app.api.prospects import router as prospects_router
+from backend.app.api.ai import router as ai_router
+from backend.app.api.events import router as events_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("trevasq.main")
@@ -89,6 +91,8 @@ app.include_router(users_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
 app.include_router(newsletter_router, prefix="/api")
 app.include_router(prospects_router, prefix="/api")
+app.include_router(ai_router, prefix="/api")
+app.include_router(events_router, prefix="/api")
 
 @app.get("/health")
 def health_check():

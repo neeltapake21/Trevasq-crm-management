@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from backend.app.core.database import Base
+from backend.app.core.migrations import ensure_schema_columns
 from backend.app.core.security import create_access_token, hash_password
 from backend.app.models.entities import (
     AdminUser, Product, Contact, Subscription, SuppressionRecord, 
@@ -40,6 +41,7 @@ def get_test_db():
 @pytest.fixture(autouse=True)
 def setup_test_db():
     Base.metadata.create_all(bind=engine)
+    ensure_schema_columns(engine)
     db = TestingSessionLocal()
     
     # Clean all tables before each test

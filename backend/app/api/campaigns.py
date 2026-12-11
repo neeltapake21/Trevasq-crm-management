@@ -7,7 +7,7 @@ from backend.app.models.entities import Campaign, CampaignRecipient, Product, Ad
 from backend.app.schemas import (
     CampaignCreate, CampaignUpdate, CampaignResponse, CampaignRecipientResponse, AudienceCheckResponse
 )
-from backend.app.api.deps import get_current_user, require_roles
+from backend.app.api.deps import get_current_user, require_email_privilege
 from backend.app.services.campaign_service import execute_campaign
 from backend.app.services.eligibility_service import get_product_campaign_audience
 from backend.app.services.template_renderer import render_personalized_email
@@ -95,7 +95,7 @@ def list_campaigns(
 def create_campaign(
     campaign_in: CampaignCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     product = db.query(Product).filter(Product.id == campaign_in.product_id).first()
     if not product:
@@ -112,6 +112,8 @@ def create_campaign(
         text_content=campaign_in.text_content,
         status=status,
         scheduled_at=campaign_in.schedule_time,
+        created_by_id=current_user.id,
+        updated_by_id=current_user.id,
         created_at=now,
         updated_at=now
     )
@@ -147,7 +149,7 @@ def update_campaign(
     campaign_id: int,
     campaign_in: CampaignUpdate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not c:
@@ -231,7 +233,7 @@ def get_campaign_recipients(
 def send_campaign_now(
     campaign_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     try:
         result = execute_campaign(db, campaign_id)
@@ -244,7 +246,7 @@ def schedule_campaign(
     campaign_id: int,
     schedule_time: datetime,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not c:
@@ -271,7 +273,7 @@ def schedule_campaign(
 def pause_campaign(
     campaign_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not c:
@@ -284,7 +286,7 @@ def pause_campaign(
 def resume_campaign(
     campaign_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not c:
@@ -297,7 +299,7 @@ def resume_campaign(
 def cancel_campaign(
     campaign_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not c:
@@ -311,7 +313,7 @@ def send_test_email(
     campaign_id: int,
     test_email: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     """Dispatches a safe single test email to the current admin for preview validation."""
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()

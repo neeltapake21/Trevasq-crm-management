@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
-import { User } from '../types';
+import { User, UserRole, isSuperAdmin } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   Users as UsersIcon, 
@@ -25,7 +25,10 @@ export const Users: React.FC = () => {
     name: '',
     email: '',
     password: '',
-    role: 'marketing_manager' as 'admin' | 'marketing_manager' | 'analyst',
+    role: 'executive' as UserRole,
+    can_send_emails: true,
+    analytics_scope: 'own' as 'own' | 'team' | 'company',
+    department: '',
   });
 
   const fetchUsers = async () => {
@@ -59,7 +62,15 @@ export const Users: React.FC = () => {
       await api.post('/users', formData);
       setNotification({ type: 'success', message: `User account for "${formData.name}" created successfully.` });
       setShowAddModal(false);
-      setFormData({ name: '', email: '', password: '', role: 'marketing_manager' });
+      setFormData({
+        name: '',
+        email: '',
+        password: '',
+        role: 'executive',
+        can_send_emails: true,
+        analytics_scope: 'own',
+        department: '',
+      });
       fetchUsers();
     } catch (err: any) {
       setNotification({
@@ -71,12 +82,47 @@ export const Users: React.FC = () => {
     }
   };
 
+  const handleToggleEmailAccess = async (target: User) => {
+    try {
+      await api.patch(`/users/${target.id}/permissions`, {
+        can_send_emails: !(target.can_send_emails !== false),
+      });
+      setNotification({
+        type: 'success',
+        message: `Updated email sending access for ${target.email}.`,
+      });
+      fetchUsers();
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err?.response?.data?.detail || 'Failed to update employee permissions',
+      });
+    }
+  };
+
+  const handleScopeChange = async (target: User, scope: string) => {
+    try {
+      await api.patch(`/users/${target.id}/permissions`, { analytics_scope: scope });
+      fetchUsers();
+    } catch (err: any) {
+      setNotification({
+        type: 'error',
+        message: err?.response?.data?.detail || 'Failed to update analytics scope',
+      });
+    }
+  };
+
   const getRoleBadge = (role: string) => {
     switch (role) {
+      case 'super_admin':
       case 'admin':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">Administrator</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">{role === 'admin' ? 'Administrator (Super)' : 'Super Admin'}</span>;
       case 'marketing_manager':
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">Marketing Manager</span>;
+      case 'hr':
+      case 'team_lead':
+      case 'project_lead':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">{role.replace('_', ' ')}</span>;
       case 'analyst':
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Analytics Specialist</span>;
       default:
@@ -84,7 +130,7 @@ export const Users: React.FC = () => {
     }
   };
 
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = isSuperAdmin(currentUser);
 
   return (
     <div className="space-y-6">
@@ -158,6 +204,8 @@ export const Users: React.FC = () => {
               <tr>
                 <th className="py-3 px-4">User</th>
                 <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Email Access</th>
+                <th className="py-3 px-4">Analytics Scope</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Created Date</th>
               </tr>
@@ -165,11 +213,11 @@ export const Users: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">Loading platform users...</td>
+                  <td colSpan={6} className="py-12 text-center text-slate-400">Loading platform users...</td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-500">
+                  <td colSpan={6} className="py-12 text-center text-slate-500">
                     {!isAdmin ? 'Restricted view. Only administrators can view user roster.' : 'No users found.'}
                   </td>
                 </tr>
@@ -181,6 +229,38 @@ export const Users: React.FC = () => {
                       <div className="text-slate-500 font-mono text-[11px]">{u.email}</div>
                     </td>
                     <td className="py-3 px-4">{getRoleBadge(u.role)}</td>
+                    <td className="py-3 px-4">
+                      {isSuperAdmin(u) ? (
+                        <span className="text-[11px] font-medium text-indigo-700">Always Enabled</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleEmailAccess(u)}
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                            u.can_send_emails !== false
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {u.can_send_emails !== false ? 'Granted (Revoke)' : 'Revoked (Grant)'}
+                        </button>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      {isSuperAdmin(u) ? (
+                        <span className="text-[11px] text-slate-600">company</span>
+                      ) : (
+                        <select
+                          value={u.analytics_scope || 'own'}
+                          onChange={(e) => handleScopeChange(u, e.target.value)}
+                          className="text-[11px] border border-slate-200 rounded px-2 py-0.5 bg-white"
+                        >
+                          <option value="own">own</option>
+                          <option value="team">team</option>
+                          <option value="company">company</option>
+                        </select>
+                      )}
+                    </td>
                     <td className="py-3 px-4">
                       {u.is_active ? (
                         <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
@@ -259,9 +339,13 @@ export const Users: React.FC = () => {
                   onChange={(e) => setFormData({ ...formData, role: e.target.value as any })}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
-                  <option value="marketing_manager">Marketing Manager (Campaigns & Contacts)</option>
-                  <option value="analyst">Analyst (Read-Only Metrics)</option>
-                  <option value="admin">Administrator (Full System Control)</option>
+                  <option value="executive">Executive / Employee (Email Access)</option>
+                  <option value="hr">HR (Email Access)</option>
+                  <option value="team_lead">Team Lead (Email + Team Approval)</option>
+                  <option value="project_lead">Project Lead (Email Access)</option>
+                  <option value="marketing_manager">Marketing Manager</option>
+                  <option value="analyst">Analyst (Email Access)</option>
+                  <option value="super_admin">Super Admin (Full Infrastructure & RBAC)</option>
                 </select>
               </div>
 

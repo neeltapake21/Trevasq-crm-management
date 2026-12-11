@@ -13,8 +13,14 @@ class Settings(BaseSettings):
     # Security
     SECRET_KEY: str = "trevasq-super-secret-key-change-in-production-2026"
     JWT_SECRET: str = "trevasq-jwt-secret-key-secure-random-2026"
+    VAULT_ENCRYPTION_KEY: Optional[str] = None
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
+    DEFAULT_DAILY_EMAIL_LIMIT: int = 500
+
+    # Optional AI Provider API Keys (Backend Only - NEVER expose to frontend)
+    GEMINI_API_KEY: Optional[str] = None
+    OPENAI_API_KEY: Optional[str] = None
     
     # Email settings
     EMAIL_PROVIDER: str = "smtp"  # 'smtp', 'sendgrid', 'ses', 'mailgun', 'test'

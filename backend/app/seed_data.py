@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 from backend.app.core.database import engine, Base
+from backend.app.core.migrations import ensure_schema_columns, seed_rbac_tables
 from backend.app.core.security import hash_password
 from backend.app.models.entities import AdminUser, Product
 
@@ -9,6 +10,8 @@ def seed_database(db: Session):
     Never seeds synthetic contacts, leads, inquiries, campaigns, or subscribers.
     """
     Base.metadata.create_all(bind=engine)
+    ensure_schema_columns(engine)
+    seed_rbac_tables(db)
 
     # 1. Seed System Admin Users (required for RBAC authentication)
     admin_exists = db.query(AdminUser).filter(AdminUser.email == "admin@trevasq.com").first()

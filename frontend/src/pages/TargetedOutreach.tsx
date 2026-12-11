@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
-import { PriorityProspect, ProspectEmailTemplate, ProspectTargetedEmail } from '../types';
+import { PriorityProspect, ProspectEmailTemplate, ProspectTargetedEmail, canSendEmail } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   Send,
@@ -21,7 +21,8 @@ import {
 export const TargetedOutreach: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
+  const canManage = canSendEmail(user);
+  const [aiPersonalizing, setAiPersonalizing] = useState(false);
 
   const [prospects, setProspects] = useState<PriorityProspect[]>([]);
   const [templates, setTemplates] = useState<ProspectEmailTemplate[]>([]);
@@ -96,6 +97,33 @@ export const TargetedOutreach: React.FC = () => {
     if (found) {
       setSubjectTmpl(found.subject_template);
       setHtmlTmpl(found.html_template);
+    }
+  };
+
+  const handleGenerateAiPersonalization = async () => {
+    if (selectedProspectIds.length === 0) {
+      setNotification({ type: 'error', message: 'Select a prospect on the left so AI can ground personalization in real CRM records.' });
+      return;
+    }
+    setAiPersonalizing(true);
+    setNotification(null);
+    try {
+      const res = await api.post('/ai/generate-email', {
+        mode: 'prospect',
+        prospect_id: selectedProspectIds[0],
+        objective: customNote.trim() || 'Introduce relevant TrevasQ solutions aligned with recorded prospect interests.',
+        tone: 'executive',
+      });
+      setSubjectTmpl(res.data.subject);
+      setHtmlTmpl(res.data.html_content);
+      setNotification({
+        type: 'success',
+        message: `Generated CRM-grounded draft (${res.data.provider_used}). Facts used: ${res.data.grounded_facts.length}.`,
+      });
+    } catch (err: any) {
+      setNotification({ type: 'error', message: err?.response?.data?.detail || 'AI personalization failed' });
+    } finally {
+      setAiPersonalizing(false);
     }
   };
 
@@ -324,18 +352,28 @@ export const TargetedOutreach: React.FC = () => {
                 <Sparkles className="w-4 h-4 text-indigo-600" />
                 2. Compose Curated Individual Drafts
               </h2>
-              <select
-                value={selectedTemplateId}
-                onChange={e => applyTemplate(e.target.value)}
-                className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700"
-              >
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleGenerateAiPersonalization}
+                  disabled={aiPersonalizing || selectedProspectIds.length === 0}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  {aiPersonalizing ? 'Drafting...' : 'AI Draft from CRM'}
+                </button>
+                <select
+                  value={selectedTemplateId}
+                  onChange={e => applyTemplate(e.target.value)}
+                  className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700"
+                >
                 <option value="">Load Saved Prospect Category Template...</option>
                 {templates.map(t => (
                   <option key={t.id} value={t.id}>
                     {t.name} {t.category ? `(${t.category})` : ''}
                   </option>
                 ))}
-              </select>
+                </select>
+              </div>
             </div>
 
             <div className="text-[11px] text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-200">

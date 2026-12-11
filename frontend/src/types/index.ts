@@ -1,11 +1,32 @@
+export type UserRole =
+  | 'super_admin'
+  | 'admin'
+  | 'hr'
+  | 'team_lead'
+  | 'project_lead'
+  | 'executive'
+  | 'marketing_manager'
+  | 'analyst'
+  | 'employee';
+
 export interface User {
   id: number;
   name: string;
   email: string;
-  role: 'admin' | 'marketing_manager' | 'analyst';
+  role: UserRole;
+  can_send_emails?: boolean;
+  analytics_scope?: 'own' | 'team' | 'company';
+  department?: string;
+  project_scope?: string;
   is_active: boolean;
   created_at: string;
 }
+
+export const isSuperAdmin = (user?: User | null): boolean =>
+  user?.role === 'super_admin' || user?.role === 'admin';
+
+export const canSendEmail = (user?: User | null): boolean =>
+  Boolean(user?.is_active && (isSuperAdmin(user) || user?.can_send_emails !== false));
 
 export interface Product {
   id: number;
@@ -181,6 +202,7 @@ export interface NewsletterSubscriber {
   email: string;
   full_name?: string;
   company?: string;
+  category?: string;
   status: 'active' | 'unsubscribed' | 'bounced';
   consent_given: boolean;
   consent_source?: string;
@@ -198,6 +220,12 @@ export interface NewsletterCampaign {
   html_content: string;
   text_content?: string;
   status: 'draft' | 'scheduled' | 'processing' | 'sent' | 'failed' | 'cancelled';
+  approval_status?: string;
+  created_by?: number;
+  created_by_name?: string;
+  approved_by_id?: number;
+  sent_by_id?: number;
+  event_id?: number;
   scheduled_at?: string;
   sent_at?: string;
   created_at: string;
@@ -307,4 +335,49 @@ export interface ProspectTargetedEmail {
 export interface PriorityProspectDetail extends PriorityProspect {
   interactions: ProspectInteraction[];
   targeted_emails: ProspectTargetedEmail[];
+}
+
+export interface CRMEvent {
+  id: number;
+  title: string;
+  event_date: string;
+  location?: string;
+  category: string;
+  description: string;
+  verified_details_url?: string;
+  source_type: 'manual' | 'ai_discovered';
+  relevance_tags?: string;
+  automation_policy: 'draft_only' | 'approval_required' | 'auto_send_preauthorized';
+  target_subscriber_category?: string;
+  status: 'draft' | 'pending_approval' | 'approved' | 'distributed' | 'cancelled';
+  created_by_id?: number;
+  created_by_name?: string;
+  approved_by_id?: number;
+  approved_at?: string;
+  distributed_at?: string;
+  linked_newsletter_campaign_id?: number;
+  linked_campaign_status?: string;
+  eligible_subscriber_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIGenerateEmailResponse {
+  subject: string;
+  html_content: string;
+  text_content: string;
+  provider_used: string;
+  grounded_facts: string[];
+}
+
+export interface EmailCapabilitySummary {
+  email_configured: boolean;
+  email_test_mode: boolean;
+  from_name: string;
+  from_address: string;
+  global_daily_email_limit: number;
+  global_hourly_email_limit: number;
+  sent_last_24h: number;
+  remaining_daily_quota: number;
+  event_default_automation_policy: string;
 }

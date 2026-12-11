@@ -11,13 +11,29 @@ class UserCreate(BaseModel):
     name: str
     email: str
     password: str
-    role: str = "marketing_manager"  # admin, marketing_manager, analyst
+    role: str = "executive"  # super_admin, admin, hr, team_lead, project_lead, executive, marketing_manager, analyst
+    can_send_emails: bool = True
+    analytics_scope: str = "own"  # own, team, company
+    department: Optional[str] = None
+    project_scope: Optional[str] = None
+
+class UserPermissionUpdate(BaseModel):
+    role: Optional[str] = None
+    can_send_emails: Optional[bool] = None
+    analytics_scope: Optional[str] = None
+    department: Optional[str] = None
+    project_scope: Optional[str] = None
+    is_active: Optional[bool] = None
 
 class UserResponse(BaseModel):
     id: int
     name: str
     email: str
     role: str
+    can_send_emails: bool = True
+    analytics_scope: str = "own"
+    department: Optional[str] = None
+    project_scope: Optional[str] = None
     is_active: bool
     created_at: datetime
     

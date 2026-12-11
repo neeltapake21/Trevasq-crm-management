@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../api/client';
-import { Campaign, CampaignRecipient } from '../types';
+import { Campaign, CampaignRecipient, canSendEmail } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   ArrowLeft, 
@@ -134,7 +134,7 @@ export const CampaignDetail: React.FC = () => {
     );
   }
 
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
+  const canManage = canSendEmail(user);
 
   const deliveryRate = campaign.recipients_count 
     ? Math.round((campaign.delivered_count / campaign.recipients_count) * 100) 

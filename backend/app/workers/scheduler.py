@@ -6,6 +6,7 @@ from backend.app.models.entities import Campaign, NewsletterCampaign, ProspectTa
 from backend.app.services.campaign_service import execute_campaign
 from backend.app.services.newsletter_service import execute_newsletter_campaign
 from backend.app.services.prospect_service import dispatch_targeted_email
+from backend.app.services.email_job_worker import process_due_email_jobs
 
 logger = logging.getLogger("trevasq.scheduler")
 
@@ -70,6 +71,11 @@ def check_and_execute_scheduled_campaigns():
                 pe.status = "failed"
                 pe.error_message = str(e)
                 db.commit()
+
+        # 4. Retry / Scheduled Email Jobs Queue
+        retried = process_due_email_jobs(db, limit=25)
+        if retried:
+            logger.info(f"Processed {retried} due/retrying EmailJob items")
     except Exception as e:
         logger.error(f"Scheduler execution error: {e}")
     finally:

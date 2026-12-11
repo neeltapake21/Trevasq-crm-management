@@ -17,7 +17,11 @@ class AdminUser(Base):
     name = Column(String(255), nullable=False)
     email = Column(String(255), unique=True, index=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(50), default="admin", nullable=False)  # admin, marketing_manager, analyst
+    role = Column(String(50), default="executive", nullable=False)  # super_admin, admin, hr, team_lead, project_lead, executive, marketing_manager, analyst
+    can_send_emails = Column(Boolean, default=True, nullable=False)
+    analytics_scope = Column(String(30), default="own", nullable=False)  # own, team, company
+    department = Column(String(100), nullable=True)
+    project_scope = Column(String(150), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     
@@ -124,6 +128,9 @@ class Campaign(Base):
     status = Column(String(50), default="draft", nullable=False)  # draft, scheduled, processing, sent, paused, failed, cancelled
     scheduled_at = Column(DateTime, nullable=True)
     sent_at = Column(DateTime, nullable=True)
+    created_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    updated_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    sent_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
     
@@ -255,6 +262,7 @@ class NewsletterSubscriber(Base):
     email = Column(String(255), unique=True, index=True, nullable=False)
     full_name = Column(String(255), nullable=True)
     company = Column(String(255), nullable=True)
+    category = Column(String(100), default="general", nullable=False, index=True)
     status = Column(String(50), default="active", nullable=False)  # active, unsubscribed, bounced
     consent_given = Column(Boolean, default=True, nullable=False)
     consent_source = Column(String(100), default="manual_opt_in", nullable=True)
@@ -278,12 +286,19 @@ class NewsletterCampaign(Base):
     html_content = Column(Text, nullable=False)
     text_content = Column(Text, nullable=True)
     status = Column(String(50), default="draft", nullable=False)  # draft, scheduled, processing, sent, failed, cancelled
+    approval_status = Column(String(50), default="approved", nullable=False)  # draft, pending_approval, approved, rejected
     scheduled_at = Column(DateTime, nullable=True)
     sent_at = Column(DateTime, nullable=True)
-    created_by = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    created_by = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    updated_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    approved_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    sent_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    event_id = Column(Integer, ForeignKey("crm_events.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
+    creator = relationship("AdminUser", foreign_keys=[created_by])
+    event = relationship("CRMEvent", foreign_keys=[event_id])
     recipients = relationship("NewsletterRecipient", back_populates="campaign", cascade="all, delete-orphan")
 
 
@@ -386,8 +401,122 @@ class ProspectTargetedEmail(Base):
     provider_message_id = Column(String(255), nullable=True)
     error_message = Column(Text, nullable=True)
     response_status = Column(String(100), nullable=True)
+    created_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    sent_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
     prospect = relationship("PriorityProspect", back_populates="targeted_emails")
     template = relationship("ProspectEmailTemplate")
+
+
+# ==============================================================================
+# SECTION C: RBAC TABLES, EVENT-TRIGGERED AUTOMATION & IDEMPOTENT EMAIL JOBS
+# ==============================================================================
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(50), unique=True, index=True, nullable=False)
+    display_name = Column(String(100), nullable=False)
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+    role_permissions = relationship("RolePermission", back_populates="role", cascade="all, delete-orphan")
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(100), unique=True, index=True, nullable=False)
+    description = Column(Text, nullable=True)
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    role_id = Column(Integer, ForeignKey("roles.id", ondelete="CASCADE"), nullable=False, index=True)
+    permission_id = Column(Integer, ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    role = relationship("Role", back_populates="role_permissions")
+    permission = relationship("Permission")
+
+    __table_args__ = (
+        UniqueConstraint("role_id", "permission_id", name="uq_role_permission"),
+    )
+
+
+class CRMEvent(Base):
+    __tablename__ = "crm_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(255), nullable=False)
+    event_date = Column(DateTime, nullable=False)
+    location = Column(String(255), nullable=True)
+    category = Column(String(100), default="quantum_computing", nullable=False)
+    description = Column(Text, nullable=False)
+    verified_details_url = Column(String(500), nullable=True)
+    source_type = Column(String(50), default="manual", nullable=False)  # manual, ai_discovered
+    relevance_tags = Column(Text, nullable=True)  # comma-separated tags
+    automation_policy = Column(String(50), default="approval_required", nullable=False)  # draft_only, approval_required, auto_send_preauthorized
+    target_subscriber_category = Column(String(100), nullable=True)  # null/all = all active opted-in subscribers
+    status = Column(String(50), default="draft", nullable=False)  # draft, pending_approval, approved, distributed, cancelled
+    created_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    approved_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    distributed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    creator = relationship("AdminUser", foreign_keys=[created_by_id])
+    approver = relationship("AdminUser", foreign_keys=[approved_by_id])
+    campaign_links = relationship("EventCampaignLink", back_populates="event", cascade="all, delete-orphan")
+
+
+class EventCampaignLink(Base):
+    __tablename__ = "event_campaign_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(Integer, ForeignKey("crm_events.id", ondelete="CASCADE"), nullable=False, index=True)
+    newsletter_campaign_id = Column(Integer, ForeignKey("newsletter_campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    channel = Column(String(50), default="email_newsletter", nullable=False)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+    event = relationship("CRMEvent", back_populates="campaign_links")
+    newsletter_campaign = relationship("NewsletterCampaign")
+
+    __table_args__ = (
+        UniqueConstraint("event_id", "channel", name="uq_event_channel_campaign"),
+    )
+
+
+class EmailJob(Base):
+    __tablename__ = "email_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    idempotency_key = Column(String(191), unique=True, index=True, nullable=False)
+    job_type = Column(String(50), nullable=False)  # newsletter, prospect, product_campaign
+    newsletter_campaign_id = Column(Integer, ForeignKey("newsletter_campaigns.id", ondelete="CASCADE"), nullable=True, index=True)
+    newsletter_recipient_id = Column(Integer, ForeignKey("newsletter_recipients.id", ondelete="CASCADE"), nullable=True, index=True)
+    targeted_email_id = Column(Integer, ForeignKey("prospect_targeted_emails.id", ondelete="CASCADE"), nullable=True, index=True)
+    legacy_campaign_id = Column(Integer, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=True, index=True)
+    recipient_email = Column(String(255), nullable=False, index=True)
+    subject = Column(String(255), nullable=False)
+    html_content = Column(Text, nullable=False)
+    text_content = Column(Text, nullable=True)
+    created_by_id = Column(Integer, ForeignKey("admin_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(50), default="pending", nullable=False, index=True)  # pending, scheduled, processing, sent, delivered, bounced, failed, retrying, cancelled
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=3, nullable=False)
+    scheduled_at = Column(DateTime, nullable=True)
+    next_retry_at = Column(DateTime, nullable=True)
+    provider_message_id = Column(String(255), nullable=True, index=True)
+    error_message = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)
+    bounced_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)

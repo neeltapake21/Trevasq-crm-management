@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { isSuperAdmin } from '../types';
 import { 
   Settings as SettingsIcon, 
   Mail, 
@@ -48,6 +49,9 @@ export const Settings: React.FC = () => {
   const [smtpPassword, setSmtpPassword] = useState('');
   const [smtpUseTls, setSmtpUseTls] = useState(true);
   const [sendgridApiKey, setSendgridApiKey] = useState('');
+  const [globalDailyLimit, setGlobalDailyLimit] = useState(500);
+  const [globalHourlyLimit, setGlobalHourlyLimit] = useState(100);
+  const [webhookSecret, setWebhookSecret] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
 
@@ -79,6 +83,8 @@ export const Settings: React.FC = () => {
       setSmtpPassword(data.smtp_password || '');
       setSmtpUseTls(data.smtp_use_tls ?? true);
       setSendgridApiKey(data.sendgrid_api_key || '');
+      setGlobalDailyLimit(data.global_daily_email_limit || 500);
+      setGlobalHourlyLimit(data.global_hourly_email_limit || 100);
       setMockEmails(mailRes.data.emails || []);
     } catch (err) {
       console.error('Failed to load settings', err);
@@ -129,7 +135,12 @@ export const Settings: React.FC = () => {
         smtp_port: smtpPort,
         smtp_username: smtpUsername,
         smtp_use_tls: smtpUseTls,
+        global_daily_email_limit: globalDailyLimit,
+        global_hourly_email_limit: globalHourlyLimit,
       };
+      if (webhookSecret && !webhookSecret.includes('•')) {
+        payload.webhook_secret = webhookSecret;
+      }
       if (smtpPassword && !smtpPassword.includes('•')) {
         payload.smtp_password = smtpPassword;
       }
@@ -224,7 +235,7 @@ export const Settings: React.FC = () => {
     });
   };
 
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = isSuperAdmin(user);
 
   return (
     <div className="space-y-6">
@@ -543,9 +554,50 @@ export const Settings: React.FC = () => {
               </div>
             )}
 
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+              <div className="text-xs font-semibold text-slate-800">
+                Global Rate Controls & Webhook Security (Super Admin Only)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">Daily Email Limit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    disabled={!isAdmin}
+                    value={globalDailyLimit}
+                    onChange={(e) => setGlobalDailyLimit(parseInt(e.target.value || '500', 10))}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">Hourly Email Limit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    disabled={!isAdmin}
+                    value={globalHourlyLimit}
+                    onChange={(e) => setGlobalHourlyLimit(parseInt(e.target.value || '100', 10))}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">Webhook Secret (Encrypted)</label>
+                  <input
+                    type="password"
+                    disabled={!isAdmin}
+                    value={webhookSecret}
+                    onChange={(e) => setWebhookSecret(e.target.value)}
+                    placeholder="Leave blank to keep unchanged"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
               <span className="text-[11px] text-slate-400">
-                {!isAdmin && 'Only Admins can modify provider credentials.'}
+                {!isAdmin && 'Only Super Admins can modify provider credentials.'}
               </span>
               {isAdmin && (
                 <button

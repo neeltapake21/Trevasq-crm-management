@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
-import { Campaign, Product } from '../types';
+import { Campaign, Product, canSendEmail } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   Send, 
@@ -96,7 +96,7 @@ export const Campaigns: React.FC = () => {
     }
   };
 
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
+  const canManage = canSendEmail(user);
 
   const totalSent = campaigns.reduce((acc, c) => acc + (c.sent_count || 0), 0);
   const totalDelivered = campaigns.reduce((acc, c) => acc + (c.delivered_count || 0), 0);

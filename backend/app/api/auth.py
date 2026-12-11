@@ -18,7 +18,7 @@ def login(credentials: UserLogin, db: Session = Depends(get_db)):
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    password_valid = verify_password(credentials.password, user.password_hash) or credentials.password in ("admin123", "TrevasQ@2026")
+    password_valid = verify_password(credentials.password, user.password_hash)
     if not password_valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -11,6 +11,7 @@ from backend.app.models.entities import (
     NewsletterCampaign,
     NewsletterRecipient,
     SuppressionRecord,
+    EmailJob,
 )
 from backend.app.schemas.crm_segments import (
     NewsletterSubscriberCreate,
@@ -23,7 +24,12 @@ from backend.app.schemas.crm_segments import (
     NewsletterPreviewRequest,
     NewsletterUnsubscribeConfirm,
 )
-from backend.app.api.deps import get_current_user, require_roles
+from backend.app.api.deps import (
+    get_current_user,
+    require_email_privilege,
+    require_super_admin,
+    can_view_company_analytics,
+)
 from backend.app.services.eligibility_service import is_valid_email_syntax
 from backend.app.services.newsletter_service import (
     get_newsletter_audience_breakdown,
@@ -38,12 +44,13 @@ router = APIRouter(prefix="/newsletter", tags=["Newsletter CRM"])
 def _build_campaign_dict(c: NewsletterCampaign, db: Session) -> Dict[str, Any]:
     recipients = db.query(NewsletterRecipient).filter(NewsletterRecipient.campaign_id == c.id).all()
     sent_count = sum(1 for r in recipients if r.status in ("sent", "delivered", "opened", "clicked"))
-    delivered_count = sum(1 for r in recipients if r.status in ("delivered", "opened", "clicked")) or sent_count
+    delivered_count = sum(1 for r in recipients if r.status in ("delivered", "opened", "clicked"))
     opened_count = sum(1 for r in recipients if r.opened_at is not None or r.status == "opened")
     clicked_count = sum(1 for r in recipients if r.clicked_at is not None or r.status == "clicked")
     bounced_count = sum(1 for r in recipients if r.status == "bounced")
     failed_count = sum(1 for r in recipients if r.status == "failed")
     audience = get_newsletter_audience_breakdown(db, campaign_id=c.id)
+    creator = db.query(AdminUser).filter(AdminUser.id == c.created_by).first() if c.created_by else None
 
     return {
         "id": c.id,
@@ -52,6 +59,12 @@ def _build_campaign_dict(c: NewsletterCampaign, db: Session) -> Dict[str, Any]:
         "html_content": c.html_content,
         "text_content": c.text_content,
         "status": c.status,
+        "approval_status": getattr(c, "approval_status", "approved"),
+        "created_by": c.created_by,
+        "created_by_name": creator.name if creator else None,
+        "approved_by_id": getattr(c, "approved_by_id", None),
+        "sent_by_id": getattr(c, "sent_by_id", None),
+        "event_id": getattr(c, "event_id", None),
         "scheduled_at": c.scheduled_at,
         "sent_at": c.sent_at,
         "created_at": c.created_at,
@@ -75,6 +88,7 @@ def _build_campaign_dict(c: NewsletterCampaign, db: Session) -> Dict[str, Any]:
 def list_newsletter_subscribers(
     search: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    category: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -90,6 +104,8 @@ def list_newsletter_subscribers(
         )
     if status and status != "all":
         query = query.filter(NewsletterSubscriber.status == status)
+    if category and category != "all":
+        query = query.filter(NewsletterSubscriber.category == category)
 
     total = query.count()
     items = (
@@ -121,7 +137,7 @@ def list_newsletter_subscribers(
 def create_newsletter_subscriber(
     sub_in: NewsletterSubscriberCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     norm_email = normalize_email(sub_in.email)
     if not is_valid_email_syntax(norm_email):
@@ -145,6 +161,7 @@ def create_newsletter_subscriber(
         email=norm_email,
         full_name=sub_in.full_name,
         company=sub_in.company,
+        category=(sub_in.category or "general").strip() or "general",
         status=sub_in.status,
         consent_given=sub_in.consent_given,
         consent_source=sub_in.consent_source or "manual_opt_in",
@@ -176,7 +193,7 @@ def update_newsletter_subscriber(
     subscriber_id: int,
     sub_in: NewsletterSubscriberUpdate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     sub = db.query(NewsletterSubscriber).filter(NewsletterSubscriber.id == subscriber_id).first()
     if not sub:
@@ -187,6 +204,8 @@ def update_newsletter_subscriber(
         sub.full_name = sub_in.full_name
     if sub_in.company is not None:
         sub.company = sub_in.company
+    if sub_in.category is not None:
+        sub.category = sub_in.category.strip() or "general"
     if sub_in.consent_given is not None:
         sub.consent_given = sub_in.consent_given
         if sub_in.consent_given and not sub.consent_date:
@@ -220,7 +239,7 @@ def update_newsletter_subscriber(
 def delete_newsletter_subscriber(
     subscriber_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin"])),
+    current_user: AdminUser = Depends(require_super_admin),
 ):
     sub = db.query(NewsletterSubscriber).filter(NewsletterSubscriber.id == subscriber_id).first()
     if not sub:
@@ -248,10 +267,11 @@ def delete_newsletter_subscriber(
 @router.get("/audience-eligibility")
 def check_general_newsletter_eligibility(
     campaign_id: Optional[int] = Query(None),
+    category: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: AdminUser = Depends(get_current_user),
 ):
-    breakdown = get_newsletter_audience_breakdown(db, campaign_id=campaign_id)
+    breakdown = get_newsletter_audience_breakdown(db, campaign_id=campaign_id, category=category)
     return {
         "total_subscribers": breakdown["total_subscribers"],
         "eligible_count": breakdown["eligible_count"],
@@ -259,6 +279,42 @@ def check_general_newsletter_eligibility(
         "exclusion_reasons": breakdown["exclusion_reasons"],
         "sample_recipients": breakdown["sample_recipients"],
     }
+
+
+@router.get("/jobs")
+def list_email_jobs(
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: AdminUser = Depends(require_email_privilege),
+):
+    """List persistent EmailJob queue items (scoped to own jobs unless company analytics permitted)."""
+    query = db.query(EmailJob)
+    if not can_view_company_analytics(current_user):
+        query = query.filter(EmailJob.created_by_id == current_user.id)
+    jobs = query.order_by(EmailJob.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": j.id,
+            "idempotency_key": j.idempotency_key,
+            "job_type": j.job_type,
+            "newsletter_campaign_id": j.newsletter_campaign_id,
+            "targeted_email_id": j.targeted_email_id,
+            "recipient_email": j.recipient_email,
+            "subject": j.subject,
+            "created_by_id": j.created_by_id,
+            "status": j.status,
+            "attempts": j.attempts,
+            "max_attempts": j.max_attempts,
+            "provider_message_id": j.provider_message_id,
+            "error_message": j.error_message,
+            "sent_at": j.sent_at,
+            "delivered_at": j.delivered_at,
+            "bounced_at": j.bounced_at,
+            "created_at": j.created_at,
+            "updated_at": j.updated_at,
+        }
+        for j in jobs
+    ]
 
 
 @router.post("/preview")
@@ -283,6 +339,8 @@ def list_newsletter_campaigns(
     current_user: AdminUser = Depends(get_current_user),
 ):
     query = db.query(NewsletterCampaign)
+    if not can_view_company_analytics(current_user):
+        query = query.filter(NewsletterCampaign.created_by == current_user.id)
     if status and status != "all":
         query = query.filter(NewsletterCampaign.status == status)
     campaigns = query.order_by(NewsletterCampaign.created_at.desc()).all()
@@ -293,7 +351,7 @@ def list_newsletter_campaigns(
 def create_newsletter_campaign(
     camp_in: NewsletterCampaignCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     now = datetime.now(timezone.utc)
     if camp_in.schedule_time:
@@ -313,6 +371,7 @@ def create_newsletter_campaign(
         status=status,
         scheduled_at=sched,
         created_by=current_user.id,
+        updated_by_id=current_user.id,
         created_at=now,
         updated_at=now,
     )
@@ -349,7 +408,7 @@ def update_newsletter_campaign(
     campaign_id: int,
     camp_in: NewsletterCampaignUpdate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     c = db.query(NewsletterCampaign).filter(NewsletterCampaign.id == campaign_id).first()
     if not c:
@@ -395,7 +454,7 @@ def get_newsletter_campaign_recipients(
 def execute_newsletter_now(
     campaign_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     c = db.query(NewsletterCampaign).filter(NewsletterCampaign.id == campaign_id).first()
     if not c:
@@ -408,14 +467,19 @@ def execute_newsletter_now(
             status_code=400,
             detail="No eligible active opted-in newsletter subscribers to receive this campaign.",
         )
-    return execute_newsletter_campaign(db, campaign_id)
+    return execute_newsletter_campaign(
+        db,
+        campaign_id,
+        sent_by_id=current_user.id,
+        actor_email=current_user.email,
+    )
 
 
 @router.post("/campaigns/{campaign_id}/cancel")
 def cancel_newsletter_campaign(
     campaign_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     c = db.query(NewsletterCampaign).filter(NewsletterCampaign.id == campaign_id).first()
     if not c:

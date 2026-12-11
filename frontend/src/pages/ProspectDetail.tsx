@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, NavLink, useNavigate } from 'react-router-dom';
 import api from '../api/client';
-import { PriorityProspectDetail, PriorityLevel, ProspectLeadStatus } from '../types';
+import { PriorityProspectDetail, PriorityLevel, ProspectLeadStatus, canSendEmail, isSuperAdmin } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   ArrowLeft,
@@ -21,8 +21,8 @@ export const ProspectDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
-  const isAdmin = user?.role === 'admin';
+  const canManage = canSendEmail(user);
+  const isAdmin = isSuperAdmin(user);
 
   const [prospect, setProspect] = useState<PriorityProspectDetail | null>(null);
   const [loading, setLoading] = useState(true);

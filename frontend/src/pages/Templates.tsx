@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/client';
-import { EmailTemplate, Product } from '../types';
+import { EmailTemplate, Product, canSendEmail } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { 
   FileText, 
@@ -154,7 +154,7 @@ export const Templates: React.FC = () => {
     t.product_name?.toLowerCase().includes(search.toLowerCase())
   );
 
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
+  const canManage = canSendEmail(user);
 
   return (
     <div className="space-y-6">

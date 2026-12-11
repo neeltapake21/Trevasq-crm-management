@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import api from '../api/client';
-import { NewsletterSubscriber } from '../types';
+import { NewsletterSubscriber, canSendEmail, isSuperAdmin } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   Mail,
@@ -21,8 +21,8 @@ import {
 
 export const NewsletterSubscribers: React.FC = () => {
   const { user } = useAuth();
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
-  const isAdmin = user?.role === 'admin';
+  const canManage = canSendEmail(user);
+  const isAdmin = isSuperAdmin(user);
 
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [counts, setCounts] = useState({ total: 0, active: 0, unsubscribed: 0, bounced: 0 });
@@ -42,6 +42,7 @@ export const NewsletterSubscribers: React.FC = () => {
     email: '',
     full_name: '',
     company: '',
+    category: 'general',
     consent_given: false,
     consent_source: 'manual_opt_in',
   });
@@ -93,7 +94,7 @@ export const NewsletterSubscribers: React.FC = () => {
         consent_source: formData.consent_source,
       });
       setShowAddModal(false);
-      setFormData({ email: '', full_name: '', company: '', consent_given: false, consent_source: 'manual_opt_in' });
+      setFormData({ email: '', full_name: '', company: '', category: 'general', consent_given: false, consent_source: 'manual_opt_in' });
       setNotification({ type: 'success', message: 'Newsletter subscriber added with verified consent.' });
       fetchSubscribers();
     } catch (err: any) {
@@ -409,6 +410,19 @@ export const NewsletterSubscribers: React.FC = () => {
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Subscriber Category</label>
+                <select
+                  value={formData.category}
+                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900"
+                >
+                  <option value="general">General Updates</option>
+                  <option value="events">Events & Conferences</option>
+                  <option value="research">Quantum Research</option>
+                  <option value="enterprise">Enterprise Briefings</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Consent Source</label>

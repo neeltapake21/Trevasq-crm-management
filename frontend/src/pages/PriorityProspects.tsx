@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import api from '../api/client';
-import { Contact, PriorityProspect, PriorityLevel, ProspectLeadStatus } from '../types';
+import { Contact, PriorityProspect, PriorityLevel, ProspectLeadStatus, canSendEmail } from '../types';
 import { useAuth } from '../context/AuthContext';
 import {
   Target,
@@ -37,7 +37,7 @@ const STATUS_BADGES: Record<string, string> = {
 export const PriorityProspects: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const canManage = user?.role === 'admin' || user?.role === 'marketing_manager';
+  const canManage = canSendEmail(user);
 
   const [prospects, setProspects] = useState<PriorityProspect[]>([]);
   const [summary, setSummary] = useState({

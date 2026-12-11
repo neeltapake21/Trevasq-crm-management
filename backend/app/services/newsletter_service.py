@@ -11,7 +11,7 @@ from backend.app.models.entities import (
 )
 from backend.app.services.eligibility_service import is_valid_email_syntax
 from backend.app.services.activity_service import log_activity
-from backend.app.integrations.email_adapter import get_email_adapter
+from backend.app.services.email_job_worker import dispatch_email_job
 
 
 def _render_newsletter_content(
@@ -60,11 +60,15 @@ def _render_newsletter_content(
 
 
 def get_newsletter_audience_breakdown(
-    db: Session, campaign_id: int | None = None
+    db: Session, campaign_id: int | None = None, category: str | None = None
 ) -> Dict[str, Any]:
-    subscribers = db.query(NewsletterSubscriber).all()
+    query = db.query(NewsletterSubscriber)
+    if category and category != "all":
+        query = query.filter(NewsletterSubscriber.category == category)
+    subscribers = query.all()
     eligible: List[NewsletterSubscriber] = []
     excluded: List[Dict[str, Any]] = []
+    seen_emails: set[str] = set()
     reasons: Dict[str, int] = {
         "unsubscribed": 0,
         "bounced": 0,
@@ -72,12 +76,19 @@ def get_newsletter_audience_breakdown(
         "globally_suppressed": 0,
         "invalid_email": 0,
         "already_sent": 0,
+        "duplicate": 0,
     }
 
     for sub in subscribers:
         if not is_valid_email_syntax(sub.email):
             reasons["invalid_email"] += 1
             excluded.append({"id": sub.id, "email": sub.email, "reason": "Invalid email syntax"})
+            continue
+
+        norm_email = sub.email.strip().lower()
+        if norm_email in seen_emails:
+            reasons["duplicate"] += 1
+            excluded.append({"id": sub.id, "email": sub.email, "reason": "Duplicate email address"})
             continue
 
         if sub.status == "unsubscribed":
@@ -123,6 +134,7 @@ def get_newsletter_audience_breakdown(
                 excluded.append({"id": sub.id, "email": sub.email, "reason": "Already dispatched"})
                 continue
 
+        seen_emails.add(norm_email)
         eligible.append(sub)
 
     return {
@@ -138,7 +150,13 @@ def get_newsletter_audience_breakdown(
     }
 
 
-def execute_newsletter_campaign(db: Session, campaign_id: int) -> Dict[str, Any]:
+def execute_newsletter_campaign(
+    db: Session,
+    campaign_id: int,
+    sent_by_id: int | None = None,
+    actor_email: str | None = None,
+    category: str | None = None,
+) -> Dict[str, Any]:
     campaign = db.query(NewsletterCampaign).filter(NewsletterCampaign.id == campaign_id).first()
     if not campaign:
         raise ValueError(f"Newsletter campaign {campaign_id} not found")
@@ -146,16 +164,21 @@ def execute_newsletter_campaign(db: Session, campaign_id: int) -> Dict[str, Any]
     if campaign.status == "cancelled":
         return {"status": "cancelled", "message": "Campaign is cancelled"}
 
+    if sent_by_id is not None:
+        campaign.sent_by_id = sent_by_id
+    elif not campaign.sent_by_id and campaign.created_by:
+        campaign.sent_by_id = campaign.created_by
+
     campaign.status = "processing"
     db.commit()
 
-    audience = get_newsletter_audience_breakdown(db, campaign_id=campaign.id)
+    audience = get_newsletter_audience_breakdown(db, campaign_id=campaign.id, category=category)
     eligible: List[NewsletterSubscriber] = audience["eligible_subscribers"]
     now = datetime.now(timezone.utc)
-    adapter = get_email_adapter(db=db)
 
     sent_count = 0
     failed_count = 0
+    retrying_count = 0
     skipped_count = audience["excluded_count"]
 
     for sub in eligible:
@@ -166,18 +189,6 @@ def execute_newsletter_campaign(db: Session, campaign_id: int) -> Dict[str, Any]
             campaign.text_content or "",
             sub,
             unsub_url,
-        )
-
-        send_res = adapter.send_email(
-            to_email=sub.email,
-            to_name=sub.full_name or sub.email,
-            subject=subj,
-            html_content=html_body,
-            text_content=text_body,
-            headers={
-                "List-Unsubscribe": f"<{unsub_url}>",
-                "X-Newsletter-Campaign-ID": str(campaign.id),
-            },
         )
 
         rec = (
@@ -195,23 +206,47 @@ def execute_newsletter_campaign(db: Session, campaign_id: int) -> Dict[str, Any]
                 email_snapshot=sub.email,
             )
             db.add(rec)
+            db.flush()
 
-        rec.status = "sent" if send_res.success else "failed"
-        rec.provider_message_id = send_res.message_id
-        rec.sent_at = now if send_res.success else None
-        rec.error_message = send_res.error_message
+        job = dispatch_email_job(
+            db=db,
+            idempotency_key=f"nl:{campaign.id}:{sub.id}",
+            job_type="newsletter",
+            recipient_email=sub.email,
+            recipient_name=sub.full_name or sub.email,
+            subject=subj,
+            html_content=html_body,
+            text_content=text_body,
+            headers={
+                "List-Unsubscribe": f"<{unsub_url}>",
+                "X-Newsletter-Campaign-ID": str(campaign.id),
+            },
+            created_by_id=campaign.sent_by_id or campaign.created_by,
+            newsletter_campaign_id=campaign.id,
+            newsletter_recipient_id=rec.id,
+        )
 
-        if send_res.success:
+        rec.provider_message_id = job.provider_message_id
+        rec.error_message = job.error_message
+        if job.status in ("sent", "delivered", "opened", "clicked"):
+            rec.status = job.status
+            rec.sent_at = job.sent_at or now
             sent_count += 1
+        elif job.status == "retrying":
+            rec.status = "pending"
+            retrying_count += 1
         else:
+            rec.status = "failed"
             failed_count += 1
-            if send_res.error_message and "550" in send_res.error_message:
+            if job.error_message and "550" in job.error_message:
                 rec.status = "bounced"
                 sub.status = "bounced"
 
     if sent_count > 0:
         campaign.status = "sent"
         campaign.sent_at = now
+    elif retrying_count > 0:
+        campaign.status = "processing"
     elif failed_count > 0:
         campaign.status = "failed"
     else:
@@ -225,11 +260,14 @@ def execute_newsletter_campaign(db: Session, campaign_id: int) -> Dict[str, Any]
         action="newsletter_campaign_sent",
         entity_type="newsletter_campaign",
         entity_id=str(campaign.id),
+        actor_id=campaign.sent_by_id or campaign.created_by,
+        actor_email=actor_email,
         metadata={
             "name": campaign.name,
             "sent_count": sent_count,
             "skipped_count": skipped_count,
             "failed_count": failed_count,
+            "retrying_count": retrying_count,
         },
     )
 
@@ -238,6 +276,7 @@ def execute_newsletter_campaign(db: Session, campaign_id: int) -> Dict[str, Any]
         "sent_count": sent_count,
         "skipped_count": skipped_count,
         "failed_count": failed_count,
+        "retrying_count": retrying_count,
     }
 
 

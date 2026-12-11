@@ -14,6 +14,7 @@ class NewsletterSubscriberCreate(BaseModel):
     email: str
     full_name: Optional[str] = None
     company: Optional[str] = None
+    category: str = "general"
     status: NewsletterStatus = "active"
     consent_given: bool = False
     consent_source: Optional[str] = "manual_opt_in"
@@ -22,6 +23,7 @@ class NewsletterSubscriberCreate(BaseModel):
 class NewsletterSubscriberUpdate(BaseModel):
     full_name: Optional[str] = None
     company: Optional[str] = None
+    category: Optional[str] = None
     status: Optional[NewsletterStatus] = None
     consent_given: Optional[bool] = None
 
@@ -31,6 +33,7 @@ class NewsletterSubscriberResponse(BaseModel):
     email: str
     full_name: Optional[str] = None
     company: Optional[str] = None
+    category: str = "general"
     status: str
     consent_given: bool
     consent_source: Optional[str] = None
@@ -82,6 +85,12 @@ class NewsletterCampaignResponse(BaseModel):
     html_content: str
     text_content: Optional[str] = None
     status: str
+    approval_status: str = "approved"
+    created_by: Optional[int] = None
+    created_by_name: Optional[str] = None
+    approved_by_id: Optional[int] = None
+    sent_by_id: Optional[int] = None
+    event_id: Optional[int] = None
     scheduled_at: Optional[datetime] = None
     sent_at: Optional[datetime] = None
     created_at: datetime
@@ -218,6 +227,8 @@ class ProspectTargetedEmailResponse(BaseModel):
     priority_level: Optional[str] = None
     interest_category: Optional[str] = None
     template_id: Optional[int] = None
+    created_by_id: Optional[int] = None
+    sent_by_id: Optional[int] = None
     subject: str
     html_content: str
     text_content: Optional[str] = None
@@ -295,3 +306,121 @@ class ProspectEmailBulkActionRequest(BaseModel):
 class ProspectEmailMarkResponseRequest(BaseModel):
     response_status: Literal["opened", "replied", "bounced"]
     summary: Optional[str] = None
+
+
+# ==============================================================================
+# SECTION C: EVENT-TRIGGERED AUTOMATION, AI GENERATION & EMAIL JOBS SCHEMAS
+# ==============================================================================
+
+EventPolicyType = Literal["draft_only", "approval_required", "auto_send_preauthorized"]
+
+
+class CRMEventCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    event_date: datetime
+    location: Optional[str] = None
+    category: str = "quantum_computing"
+    description: str = Field(..., min_length=1)
+    verified_details_url: Optional[str] = None
+    source_type: Literal["manual", "ai_discovered"] = "manual"
+    relevance_tags: Optional[str] = None
+    automation_policy: EventPolicyType = "approval_required"
+    target_subscriber_category: Optional[str] = None
+
+
+class CRMEventUpdate(BaseModel):
+    title: Optional[str] = None
+    event_date: Optional[datetime] = None
+    location: Optional[str] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    verified_details_url: Optional[str] = None
+    relevance_tags: Optional[str] = None
+    automation_policy: Optional[EventPolicyType] = None
+    target_subscriber_category: Optional[str] = None
+
+
+class CRMEventResponse(BaseModel):
+    id: int
+    title: str
+    event_date: datetime
+    location: Optional[str] = None
+    category: str
+    description: str
+    verified_details_url: Optional[str] = None
+    source_type: str
+    relevance_tags: Optional[str] = None
+    automation_policy: str
+    target_subscriber_category: Optional[str] = None
+    status: str
+    created_by_id: Optional[int] = None
+    created_by_name: Optional[str] = None
+    approved_by_id: Optional[int] = None
+    approved_at: Optional[datetime] = None
+    distributed_at: Optional[datetime] = None
+    linked_newsletter_campaign_id: Optional[int] = None
+    linked_campaign_status: Optional[str] = None
+    eligible_subscriber_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class EventPrepareNewsletterRequest(BaseModel):
+    subject: Optional[str] = None
+    html_content: Optional[str] = None
+    text_content: Optional[str] = None
+    use_ai: bool = True
+    tone: Optional[str] = "professional"
+    cta_text: Optional[str] = None
+
+
+class EventApproveTriggerRequest(BaseModel):
+    execute_now: bool = True
+    schedule_time: Optional[datetime] = None
+
+
+class EmailJobResponse(BaseModel):
+    id: int
+    idempotency_key: str
+    job_type: str
+    newsletter_campaign_id: Optional[int] = None
+    targeted_email_id: Optional[int] = None
+    legacy_campaign_id: Optional[int] = None
+    recipient_email: str
+    subject: str
+    created_by_id: Optional[int] = None
+    status: str
+    attempts: int
+    max_attempts: int
+    provider_message_id: Optional[str] = None
+    error_message: Optional[str] = None
+    sent_at: Optional[datetime] = None
+    delivered_at: Optional[datetime] = None
+    bounced_at: Optional[datetime] = None
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AIGenerateEmailRequest(BaseModel):
+    mode: Literal["newsletter", "prospect", "event"] = "newsletter"
+    campaign_name: Optional[str] = None
+    objective: str = Field(..., min_length=1)
+    key_points: Optional[str] = None
+    tone: Optional[str] = "professional"
+    cta_text: Optional[str] = None
+    prospect_id: Optional[int] = None
+    event_id: Optional[int] = None
+
+
+class AIGenerateEmailResponse(BaseModel):
+    subject: str
+    html_content: str
+    text_content: str
+    provider_used: str
+    grounded_facts: List[str] = []

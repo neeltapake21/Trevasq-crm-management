@@ -29,7 +29,7 @@ from backend.app.schemas.crm_segments import (
     ProspectEmailBulkActionRequest,
     ProspectEmailMarkResponseRequest,
 )
-from backend.app.api.deps import get_current_user, require_roles
+from backend.app.api.deps import get_current_user, require_email_privilege, require_super_admin
 from backend.app.services.eligibility_service import is_valid_email_syntax
 from backend.app.services.prospect_service import (
     sync_prospect_contact_link,
@@ -85,6 +85,8 @@ def _build_targeted_email_dict(e: ProspectTargetedEmail) -> Dict[str, Any]:
         "priority_level": p.priority_level if p else None,
         "interest_category": p.interest_category if p else None,
         "template_id": e.template_id,
+        "created_by_id": getattr(e, "created_by_id", None),
+        "sent_by_id": getattr(e, "sent_by_id", None),
         "subject": e.subject,
         "html_content": e.html_content,
         "text_content": e.text_content,
@@ -122,7 +124,7 @@ def list_prospect_templates(
 def create_prospect_template(
     tmpl_in: ProspectEmailTemplateCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     now = datetime.now(timezone.utc)
     tmpl = ProspectEmailTemplate(
@@ -145,7 +147,7 @@ def update_prospect_template(
     template_id: int,
     tmpl_in: ProspectEmailTemplateUpdate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     tmpl = db.query(ProspectEmailTemplate).filter(ProspectEmailTemplate.id == template_id).first()
     if not tmpl:
@@ -170,7 +172,7 @@ def update_prospect_template(
 def delete_prospect_template(
     template_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     tmpl = db.query(ProspectEmailTemplate).filter(ProspectEmailTemplate.id == template_id).first()
     if not tmpl:
@@ -200,7 +202,7 @@ def list_targeted_emails(
 def compose_targeted_emails(
     payload: ProspectComposeRequest,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     """Generates curated, individualized drafts (status='pending_approval') for selected priority prospects."""
     created = compose_targeted_emails_for_prospects(
@@ -212,6 +214,7 @@ def compose_targeted_emails(
         template_id=payload.template_id,
         custom_note=payload.custom_note,
         scheduled_at=payload.scheduled_at,
+        created_by_id=current_user.id,
     )
     if not created:
         raise HTTPException(status_code=404, detail="No matching priority prospects found")
@@ -232,7 +235,7 @@ def update_targeted_email(
     email_id: int,
     payload: ProspectEmailUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     e = db.query(ProspectTargetedEmail).filter(ProspectTargetedEmail.id == email_id).first()
     if not e:
@@ -277,7 +280,7 @@ def update_targeted_email(
 def approve_and_send_targeted_email(
     email_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     e = db.query(ProspectTargetedEmail).filter(ProspectTargetedEmail.id == email_id).first()
     if not e:
@@ -288,7 +291,13 @@ def approve_and_send_targeted_email(
         e.status = "approved"
     db.commit()
 
-    updated = dispatch_targeted_email(db, email_id=email_id, actor_email=current_user.email, require_preapproved=True)
+    updated = dispatch_targeted_email(
+        db,
+        email_id=email_id,
+        actor_email=current_user.email,
+        require_preapproved=True,
+        actor_id=current_user.id,
+    )
     return _build_targeted_email_dict(updated)
 
 
@@ -296,7 +305,7 @@ def approve_and_send_targeted_email(
 def bulk_action_targeted_emails(
     payload: ProspectEmailBulkActionRequest,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     now = datetime.now(timezone.utc)
     results = []
@@ -335,7 +344,13 @@ def bulk_action_targeted_emails(
         elif payload.action == "send_now":
             e.status = "approved"
             db.commit()
-            dispatched = dispatch_targeted_email(db, eid, actor_email=current_user.email, require_preapproved=True)
+            dispatched = dispatch_targeted_email(
+                db,
+                eid,
+                actor_email=current_user.email,
+                require_preapproved=True,
+                actor_id=current_user.id,
+            )
             results.append(_build_targeted_email_dict(dispatched))
 
     return {"processed": len(results), "emails": results}
@@ -346,7 +361,7 @@ def mark_targeted_email_response(
     email_id: int,
     payload: ProspectEmailMarkResponseRequest,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     e = db.query(ProspectTargetedEmail).filter(ProspectTargetedEmail.id == email_id).first()
     if not e:
@@ -439,7 +454,7 @@ def list_priority_prospects(
 def create_priority_prospect(
     prospect_in: PriorityProspectCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     norm_email = normalize_email(prospect_in.email)
     if not is_valid_email_syntax(norm_email):
@@ -490,7 +505,7 @@ def promote_contact_to_prospect(
     priority_level: str = Query("High Priority"),
     interest_category: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     contact = db.query(Contact).filter(Contact.id == contact_id, Contact.deleted_at == None).first()
     if not contact:
@@ -551,7 +566,7 @@ def update_priority_prospect(
     prospect_id: int,
     prospect_in: PriorityProspectUpdate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     p = db.query(PriorityProspect).filter(PriorityProspect.id == prospect_id).first()
     if not p:
@@ -603,7 +618,7 @@ def update_priority_prospect(
 def delete_priority_prospect(
     prospect_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin"])),
+    current_user: AdminUser = Depends(require_super_admin),
 ):
     p = db.query(PriorityProspect).filter(PriorityProspect.id == prospect_id).first()
     if not p:
@@ -629,7 +644,7 @@ def add_prospect_interaction(
     prospect_id: int,
     payload: ProspectInteractionCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"])),
+    current_user: AdminUser = Depends(require_email_privilege),
 ):
     p = db.query(PriorityProspect).filter(PriorityProspect.id == prospect_id).first()
     if not p:

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { isSuperAdmin } from '../types';
 import {
   LayoutDashboard,
   Users,
@@ -26,7 +27,8 @@ import {
   X,
   Mail,
   Target,
-  Sparkles
+  Sparkles,
+  Calendar
 } from 'lucide-react';
 
 export const AppLayout: React.FC = () => {
@@ -50,6 +52,7 @@ export const AppLayout: React.FC = () => {
       items: [
         { name: 'Subscribers', path: '/crm/newsletter/subscribers', icon: Mail },
         { name: 'Newsletter Campaigns', path: '/crm/newsletter/campaigns', icon: Send },
+        { name: 'Event Automation', path: '/crm/events', icon: Calendar },
       ],
     },
     {
@@ -68,8 +71,12 @@ export const AppLayout: React.FC = () => {
         { name: 'Imports', path: '/imports', icon: UploadCloud },
         { name: 'Analytics', path: '/analytics', icon: BarChart3 },
         { name: 'Activity Logs', path: '/activity', icon: Activity },
-        { name: 'Settings', path: '/settings', icon: Settings },
-        ...(user?.role === 'admin' ? [{ name: 'User Management', path: '/users', icon: UserCheck }] : []),
+        ...(isSuperAdmin(user)
+          ? [
+              { name: 'Settings (Super Admin)', path: '/settings', icon: Settings },
+              { name: 'User Management', path: '/users', icon: UserCheck },
+            ]
+          : []),
       ],
     },
   ];

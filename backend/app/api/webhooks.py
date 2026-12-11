@@ -7,6 +7,8 @@ from backend.app.core.database import get_db
 from backend.app.models.entities import CampaignRecipient, EmailEvent, SuppressionRecord, Contact
 from backend.app.schemas import ProviderWebhookPayload
 from backend.app.services.activity_service import log_activity
+from backend.app.services.email_job_worker import sync_webhook_to_email_jobs
+from backend.app.services.settings_service import get_setting_raw
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
@@ -20,6 +22,12 @@ async def handle_email_webhook(
     Processes delivery, bounce, open, click, and unsubscribe events.
     Duplicate provider event IDs are safely deduplicated to avoid inflated metrics.
     """
+    configured_secret = (get_setting_raw(db, "webhook_secret", "") or "").strip()
+    if configured_secret:
+        header_secret = request.headers.get("X-TrevasQ-Webhook-Secret", "").strip()
+        if header_secret != configured_secret:
+            raise HTTPException(status_code=401, detail="Invalid webhook verification secret")
+
     try:
         body = await request.json()
     except Exception:
@@ -81,6 +89,11 @@ async def handle_email_webhook(
             )
             db.add(evt)
             processed_count += 1
+
+        if message_id:
+            sync_res = sync_webhook_to_email_jobs(db, str(message_id), event_type)
+            if sync_res.get("updated_records", 0) > 0 and not recipient:
+                processed_count += 1
 
     db.commit()
 

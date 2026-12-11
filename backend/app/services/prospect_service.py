@@ -13,7 +13,7 @@ from backend.app.models.entities import (
     SuppressionRecord,
 )
 from backend.app.services.activity_service import log_activity
-from backend.app.integrations.email_adapter import get_email_adapter
+from backend.app.services.email_job_worker import dispatch_email_job
 
 
 def sync_prospect_contact_link(db: Session, prospect: PriorityProspect) -> None:
@@ -110,6 +110,7 @@ def compose_targeted_emails_for_prospects(
     template_id: Optional[int] = None,
     custom_note: Optional[str] = None,
     scheduled_at: Optional[datetime] = None,
+    created_by_id: Optional[int] = None,
 ) -> List[ProspectTargetedEmail]:
     """Creates individual pending_approval targeted emails tailored for each selected prospect."""
     prospects = (
@@ -132,6 +133,7 @@ def compose_targeted_emails_for_prospects(
             text_content=rendered["text_content"],
             personalization_context=json.dumps(ctx),
             status="pending_approval",
+            created_by_id=created_by_id,
             scheduled_at=scheduled_at,
             created_at=now,
             updated_at=now,
@@ -150,6 +152,7 @@ def dispatch_targeted_email(
     email_id: int,
     actor_email: str,
     require_preapproved: bool = False,
+    actor_id: int | None = None,
 ) -> ProspectTargetedEmail:
     email_obj = db.query(ProspectTargetedEmail).filter(ProspectTargetedEmail.id == email_id).first()
     if not email_obj:
@@ -184,20 +187,27 @@ def dispatch_targeted_email(
         email_obj.approved_by = actor_email
         email_obj.approved_at = now
 
-    adapter = get_email_adapter(db=db)
-    send_res = adapter.send_email(
-        to_email=prospect.email,
-        to_name=prospect.full_name,
+    if actor_id is not None:
+        email_obj.sent_by_id = actor_id
+
+    job = dispatch_email_job(
+        db=db,
+        idempotency_key=f"pr:{email_obj.id}",
+        job_type="prospect",
+        recipient_email=prospect.email,
+        recipient_name=prospect.full_name,
         subject=email_obj.subject,
         html_content=email_obj.html_content,
         text_content=email_obj.text_content,
         headers={"X-TrevasQ-Prospect-ID": str(prospect.id)},
+        created_by_id=actor_id or email_obj.created_by_id,
+        targeted_email_id=email_obj.id,
     )
 
-    if send_res.success:
+    if job.status in ("sent", "delivered", "opened", "clicked"):
         email_obj.status = "sent"
-        email_obj.sent_at = now
-        email_obj.provider_message_id = send_res.message_id
+        email_obj.sent_at = job.sent_at or now
+        email_obj.provider_message_id = job.provider_message_id
         email_obj.response_status = "sent"
         email_obj.error_message = None
 
@@ -211,15 +221,19 @@ def dispatch_targeted_email(
                 prospect_id=prospect.id,
                 interaction_type="email_sent",
                 subject=email_obj.subject,
-                summary=f"Dispatched curated email via {send_res.provider} (Message ID: {send_res.message_id})",
-                outcome="Delivered to provider",
+                summary=f"Dispatched curated email via central mailer (Message ID: {job.provider_message_id})",
+                outcome="Accepted by email provider",
                 actor_email=actor_email,
                 created_at=now,
             )
         )
+    elif job.status == "retrying":
+        email_obj.status = "scheduled"
+        email_obj.error_message = job.error_message
+        email_obj.response_status = "rate_limited"
     else:
         email_obj.status = "failed"
-        email_obj.error_message = send_res.error_message or "Email dispatch failed"
+        email_obj.error_message = job.error_message or "Email dispatch failed"
         email_obj.response_status = "failed"
 
     email_obj.updated_at = now
@@ -228,9 +242,10 @@ def dispatch_targeted_email(
 
     log_activity(
         db=db,
-        action="prospect_email_sent" if send_res.success else "prospect_email_failed",
+        action="prospect_email_sent" if email_obj.status == "sent" else "prospect_email_failed",
         entity_type="priority_prospect",
         entity_id=str(prospect.id),
+        actor_id=actor_id,
         actor_email=actor_email,
         metadata={"targeted_email_id": email_obj.id, "subject": email_obj.subject},
     )

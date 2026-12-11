@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { isSuperAdmin } from './types';
 import { AppLayout } from './layouts/AppLayout';
 
 // Pages
@@ -28,6 +29,7 @@ import { NewsletterCampaigns } from './pages/NewsletterCampaigns';
 import { PriorityProspects } from './pages/PriorityProspects';
 import { ProspectDetail } from './pages/ProspectDetail';
 import { TargetedOutreach } from './pages/TargetedOutreach';
+import { EventCampaigns } from './pages/EventCampaigns';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -44,6 +46,14 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     return <Navigate to="/login" replace />;
   }
 
+  return <>{children}</>;
+};
+
+const SuperAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!isSuperAdmin(user)) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 };
 
@@ -79,6 +89,7 @@ export const App: React.FC = () => {
             <Route path="crm/newsletter" element={<Navigate to="/crm/newsletter/subscribers" replace />} />
             <Route path="crm/newsletter/subscribers" element={<NewsletterSubscribers />} />
             <Route path="crm/newsletter/campaigns" element={<NewsletterCampaigns />} />
+            <Route path="crm/events" element={<EventCampaigns />} />
             <Route path="crm/prospects" element={<PriorityProspects />} />
             <Route path="crm/prospects/outreach" element={<TargetedOutreach />} />
             <Route path="crm/prospects/:id" element={<ProspectDetail />} />
@@ -91,8 +102,8 @@ export const App: React.FC = () => {
             <Route path="imports" element={<Imports />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="activity" element={<ActivityLogs />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="users" element={<Users />} />
+            <Route path="settings" element={<SuperAdminRoute><Settings /></SuperAdminRoute>} />
+            <Route path="users" element={<SuperAdminRoute><Users /></SuperAdminRoute>} />
           </Route>
 
           {/* Fallback */}

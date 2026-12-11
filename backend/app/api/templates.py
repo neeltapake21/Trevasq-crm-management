@@ -7,7 +7,7 @@ from backend.app.models.entities import EmailTemplate, Product, AdminUser, Conta
 from backend.app.schemas import (
     TemplateCreate, TemplateUpdate, TemplateResponse, TemplatePreviewRequest, TemplatePreviewResponse
 )
-from backend.app.api.deps import get_current_user, require_roles
+from backend.app.api.deps import get_current_user, require_email_privilege
 from backend.app.services.template_renderer import render_personalized_email
 
 router = APIRouter(prefix="/templates", tags=["Email Templates"])
@@ -42,7 +42,7 @@ def list_templates(
 def create_template(
     template_in: TemplateCreate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     now = datetime.now(timezone.utc)
     template = EmailTemplate(
@@ -97,7 +97,7 @@ def update_template(
     template_id: int,
     template_in: TemplateUpdate,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     t = db.query(EmailTemplate).filter(EmailTemplate.id == template_id).first()
     if not t:
@@ -122,7 +122,7 @@ def update_template(
 def delete_template(
     template_id: int,
     db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(require_roles(["admin", "marketing_manager"]))
+    current_user: AdminUser = Depends(require_email_privilege)
 ):
     t = db.query(EmailTemplate).filter(EmailTemplate.id == template_id).first()
     if not t:
